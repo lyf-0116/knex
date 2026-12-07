@@ -24,7 +24,7 @@ tape('allows for object syntax in join', function (t) {
     .toSQL('join');
   t.equal(
     sql.sql,
-    'inner join "accounts" on "accounts"."id" = "users"."account_id" and "accounts"."owner_id" = "users"."id"'
+    'inner join "accounts" on ("accounts"."id" = "users"."account_id" and "accounts"."owner_id" = "users"."id")'
   );
 });
 

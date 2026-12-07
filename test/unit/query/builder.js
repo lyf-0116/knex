@@ -1099,19 +1099,19 @@ describe('QueryBuilder', () => {
         .whereNot({ first_name: 'Test', last_name: 'User' }),
       {
         mysql: {
-          sql: 'select * from `users` where not `first_name` = ? and not `last_name` = ?',
+          sql: 'select * from `users` where (not `first_name` = ? and not `last_name` = ?)',
           bindings: ['Test', 'User'],
         },
         mssql: {
-          sql: 'select * from [users] where not [first_name] = ? and not [last_name] = ?',
+          sql: 'select * from [users] where (not [first_name] = ? and not [last_name] = ?)',
           bindings: ['Test', 'User'],
         },
         pg: {
-          sql: 'select * from "users" where not "first_name" = ? and not "last_name" = ?',
+          sql: 'select * from "users" where (not "first_name" = ? and not "last_name" = ?)',
           bindings: ['Test', 'User'],
         },
         'pg-redshift': {
-          sql: 'select * from "users" where not "first_name" = ? and not "last_name" = ?',
+          sql: 'select * from "users" where (not "first_name" = ? and not "last_name" = ?)',
           bindings: ['Test', 'User'],
         },
       }
@@ -1124,14 +1124,43 @@ describe('QueryBuilder', () => {
         .whereNot({ first_name: 'Test', last_name: 'User' }),
       {
         mysql:
-          "select * from `users` where not `first_name` = 'Test' and not `last_name` = 'User'",
-        pg: 'select * from "users" where not "first_name" = \'Test\' and not "last_name" = \'User\'',
+          "select * from `users` where (not `first_name` = 'Test' and not `last_name` = 'User')",
+        pg: 'select * from "users" where (not "first_name" = \'Test\' and not "last_name" = \'User\')',
         'pg-redshift':
-          'select * from "users" where not "first_name" = \'Test\' and not "last_name" = \'User\'',
+          'select * from "users" where (not "first_name" = \'Test\' and not "last_name" = \'User\')',
         mssql:
-          "select * from [users] where not [first_name] = 'Test' and not [last_name] = 'User'",
+          "select * from [users] where (not [first_name] = 'Test' and not [last_name] = 'User')",
       }
     );
+  });
+
+  it('object with several conditions passed at once is grouped', () => {
+    testsql(
+      qb().select('*').from('users').where('z', 1).orWhere({ a: 1, b: 2 }),
+      {
+        mysql: {
+          sql: 'select * from `users` where `z` = ? or (`a` = ? and `b` = ?)',
+          bindings: [1, 1, 2],
+        },
+        pg: {
+          sql: 'select * from "users" where "z" = ? or ("a" = ? and "b" = ?)',
+          bindings: [1, 1, 2],
+        },
+      }
+    );
+  });
+
+  it('object with a single condition is not wrapped in extra parentheses', () => {
+    testsql(qb().select('*').from('users').where({ a: 1 }), {
+      mysql: {
+        sql: 'select * from `users` where `a` = ?',
+        bindings: [1],
+      },
+      pg: {
+        sql: 'select * from "users" where "a" = ?',
+        bindings: [1],
+      },
+    });
   });
 
   it('where not should throw warning when used with "in" or "between"', function () {
@@ -1823,6 +1852,98 @@ describe('QueryBuilder', () => {
         bindings: [1],
       },
     });
+  });
+
+  it('orWhereIn with empty array keeps the or connector and is always false', () => {
+    testsql(qb().select('*').from('users').where('a', 1).orWhereIn('id', []), {
+      mysql: {
+        sql: 'select * from `users` where `a` = ? or 1 = ?',
+        bindings: [1, 0],
+      },
+      pg: {
+        sql: 'select * from "users" where "a" = ? or 1 = ?',
+        bindings: [1, 0],
+      },
+    });
+  });
+
+  it('orWhereNotIn with empty array keeps the or connector and is always true', () => {
+    testsql(
+      qb().select('*').from('users').where('a', 1).orWhereNotIn('id', []),
+      {
+        mysql: {
+          sql: 'select * from `users` where `a` = ? or 1 = ?',
+          bindings: [1, 1],
+        },
+        pg: {
+          sql: 'select * from "users" where "a" = ? or 1 = ?',
+          bindings: [1, 1],
+        },
+      }
+    );
+  });
+
+  it('havingIn with empty array stays in the having clause', () => {
+    testsql(
+      qb()
+        .select('*')
+        .from('users')
+        .groupBy('dept')
+        .having('x', '=', 1)
+        .havingIn('id', []),
+      {
+        mysql: {
+          sql: 'select * from `users` group by `dept` having `x` = ? and 1 = ?',
+          bindings: [1, 0],
+        },
+        pg: {
+          sql: 'select * from "users" group by "dept" having "x" = ? and 1 = ?',
+          bindings: [1, 0],
+        },
+      }
+    );
+  });
+
+  it('orHavingIn with empty array keeps the or connector', () => {
+    testsql(
+      qb()
+        .select('*')
+        .from('users')
+        .groupBy('dept')
+        .having('x', '=', 1)
+        .orHavingIn('id', []),
+      {
+        mysql: {
+          sql: 'select * from `users` group by `dept` having `x` = ? or 1 = ?',
+          bindings: [1, 0],
+        },
+        pg: {
+          sql: 'select * from "users" group by "dept" having "x" = ? or 1 = ?',
+          bindings: [1, 0],
+        },
+      }
+    );
+  });
+
+  it('havingNotIn with empty array is always true and stays in the having clause', () => {
+    testsql(
+      qb()
+        .select('*')
+        .from('users')
+        .groupBy('dept')
+        .having('x', '=', 1)
+        .havingNotIn('id', []),
+      {
+        mysql: {
+          sql: 'select * from `users` group by `dept` having `x` = ? and 1 = ?',
+          bindings: [1, 1],
+        },
+        pg: {
+          sql: 'select * from "users" group by "dept" having "x" = ? and 1 = ?',
+          bindings: [1, 1],
+        },
+      }
+    );
   });
 
   it('should allow a function as the first argument, for a grouped where clause', () => {
@@ -4736,6 +4857,30 @@ describe('QueryBuilder', () => {
     );
   });
 
+  it('join object with several conditions is grouped and keeps the connector', () => {
+    testsql(
+      qb()
+        .select('*')
+        .from('users')
+        .join('contacts', (qb) => {
+          qb.on('users.id', '=', 'contacts.id').orOn({
+            'users.name': 'contacts.name',
+            'users.mail': 'contacts.mail',
+          });
+        }),
+      {
+        mysql: {
+          sql: 'select * from `users` inner join `contacts` on `users`.`id` = `contacts`.`id` or (`users`.`name` = `contacts`.`name` and `users`.`mail` = `contacts`.`mail`)',
+          bindings: [],
+        },
+        pg: {
+          sql: 'select * from "users" inner join "contacts" on "users"."id" = "contacts"."id" or ("users"."name" = "contacts"."name" and "users"."mail" = "contacts"."mail")',
+          bindings: [],
+        },
+      }
+    );
+  });
+
   it('complex join with empty in', () => {
     testsql(
       qb()
@@ -4746,20 +4891,78 @@ describe('QueryBuilder', () => {
         }),
       {
         mysql: {
-          sql: 'select * from `users` inner join `contacts` on `users`.`id` = `contacts`.`id` and 1 = 0',
-          bindings: [],
+          sql: 'select * from `users` inner join `contacts` on `users`.`id` = `contacts`.`id` and 1 = ?',
+          bindings: [0],
         },
         mssql: {
-          sql: 'select * from [users] inner join [contacts] on [users].[id] = [contacts].[id] and 1 = 0',
-          bindings: [],
+          sql: 'select * from [users] inner join [contacts] on [users].[id] = [contacts].[id] and 1 = ?',
+          bindings: [0],
         },
         pg: {
-          sql: 'select * from "users" inner join "contacts" on "users"."id" = "contacts"."id" and 1 = 0',
-          bindings: [],
+          sql: 'select * from "users" inner join "contacts" on "users"."id" = "contacts"."id" and 1 = ?',
+          bindings: [0],
         },
         'pg-redshift': {
-          sql: 'select * from "users" inner join "contacts" on "users"."id" = "contacts"."id" and 1 = 0',
-          bindings: [],
+          sql: 'select * from "users" inner join "contacts" on "users"."id" = "contacts"."id" and 1 = ?',
+          bindings: [0],
+        },
+      }
+    );
+  });
+
+  it('complex join with empty not in keeps the boolean connector', () => {
+    testsql(
+      qb()
+        .select('*')
+        .from('users')
+        .join('contacts', (qb) => {
+          qb.on('users.id', '=', 'contacts.id').onNotIn('users.name', []);
+        }),
+      {
+        mysql: {
+          sql: 'select * from `users` inner join `contacts` on `users`.`id` = `contacts`.`id` and 1 = ?',
+          bindings: [1],
+        },
+        mssql: {
+          sql: 'select * from [users] inner join [contacts] on [users].[id] = [contacts].[id] and 1 = ?',
+          bindings: [1],
+        },
+        pg: {
+          sql: 'select * from "users" inner join "contacts" on "users"."id" = "contacts"."id" and 1 = ?',
+          bindings: [1],
+        },
+        'pg-redshift': {
+          sql: 'select * from "users" inner join "contacts" on "users"."id" = "contacts"."id" and 1 = ?',
+          bindings: [1],
+        },
+      }
+    );
+  });
+
+  it('complex join with empty or in keeps the or connector', () => {
+    testsql(
+      qb()
+        .select('*')
+        .from('users')
+        .join('contacts', (qb) => {
+          qb.on('users.id', '=', 'contacts.id').orOnIn('users.name', []);
+        }),
+      {
+        mysql: {
+          sql: 'select * from `users` inner join `contacts` on `users`.`id` = `contacts`.`id` or 1 = ?',
+          bindings: [0],
+        },
+        mssql: {
+          sql: 'select * from [users] inner join [contacts] on [users].[id] = [contacts].[id] or 1 = ?',
+          bindings: [0],
+        },
+        pg: {
+          sql: 'select * from "users" inner join "contacts" on "users"."id" = "contacts"."id" or 1 = ?',
+          bindings: [0],
+        },
+        'pg-redshift': {
+          sql: 'select * from "users" inner join "contacts" on "users"."id" = "contacts"."id" or 1 = ?',
+          bindings: [0],
         },
       }
     );
