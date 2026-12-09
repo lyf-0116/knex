@@ -1990,6 +1990,17 @@ describe('Schema (misc)', () => {
 
           it('#933 - .renameColumn should not drop null or default value', () => {
             const tableName = 'rename_col_test';
+            // RENAME/ALTER implicitly commits on the MySQL family, so running
+            // it inside a transaction must surface a hard failure.
+            if (isMysql(knex)) {
+              return expect(
+                knex.transaction((tr) =>
+                  tr.schema.table(tableName, (table) => {
+                    table.renameColumn('colnameint', 'colnameintchanged');
+                  })
+                )
+              ).to.be.rejectedWith(/implicitly commits/);
+            }
             return knex.transaction((tr) => {
               const getColInfo = () => tr(tableName).columnInfo();
               return getColInfo()
@@ -2369,6 +2380,19 @@ describe('Schema (misc)', () => {
         if (isSQLite(knex)) {
           return this.skip();
         }
+        // DDL implicitly commits on the MySQL family, so mixing it with a
+        // transaction can no longer resolve as an atomic success.
+        if (isMysql(knex)) {
+          await expect(
+            knex.transaction(async (tr) => {
+              await tr.schema.createTable('primarytest', (table) => {
+                table.string('test').primary('testconstraintname').notNull();
+              });
+            })
+          ).to.be.rejectedWith(/implicitly commits/);
+          await knex.schema.dropTableIfExists('primarytest');
+          return;
+        }
         const constraintName = 'testconstraintname';
         const tableName = 'primarytest';
         await knex.schema.dropTableIfExists(tableName);
@@ -2468,6 +2492,19 @@ describe('Schema (misc)', () => {
       it('supports named primary keys', async () => {
         const constraintName = 'pk-test';
         const tableName = 'namedpk';
+        // DDL implicitly commits on the MySQL family, so it cannot share a
+        // transaction with other statements.
+        if (isMysql(knex)) {
+          await expect(
+            knex.transaction((tr) =>
+              tr.schema.createTable(tableName, (table) => {
+                table.string('test').primary(constraintName).notNull();
+              })
+            )
+          ).to.be.rejectedWith(/implicitly commits/);
+          await knex.schema.dropTableIfExists(tableName);
+          return;
+        }
         const expectedRes = [
           {
             type: 'table',
@@ -2615,6 +2652,19 @@ describe('Schema (misc)', () => {
         const singleUniqueName = 'uk-single';
         const multiUniqueName = 'uk-multi';
         const tableName = 'nameduk';
+        // DDL implicitly commits on the MySQL family, so it cannot share a
+        // transaction with other statements.
+        if (isMysql(knex)) {
+          return expect(
+            knex.transaction((tr) =>
+              tr.schema.createTable(tableName, (table) => {
+                table.string('test').unique(singleUniqueName);
+              })
+            )
+          )
+            .to.be.rejectedWith(/implicitly commits/)
+            .then(() => knex.schema.dropTableIfExists(tableName));
+        }
         return knex.transaction((tr) =>
           tr.schema
             .dropTableIfExists(tableName)
@@ -2739,6 +2789,19 @@ describe('Schema (misc)', () => {
         const joinTableName = 'nfk_user_group';
         const userConstraint = ['fk', joinTableName, userTableName].join('-');
         const groupConstraint = ['fk', joinTableName, groupTableName].join('-');
+        // DDL implicitly commits on the MySQL family, so it cannot share a
+        // transaction with other statements.
+        if (isMysql(knex)) {
+          await expect(
+            knex.transaction((tr) =>
+              tr.schema.createTable(userTableName, (table) => {
+                table.uuid('id').primary().notNull();
+              })
+            )
+          ).to.be.rejectedWith(/implicitly commits/);
+          await knex.schema.dropTableIfExists(userTableName);
+          return;
+        }
         await knex.transaction((tr) =>
           tr.schema
             .dropTableIfExists(joinTableName)

@@ -11,6 +11,7 @@ const {
   isRedshift,
   isOracle,
   isMssql,
+  isMysql,
   isPostgreSQL,
   isCockroachDB,
 } = require('../../util/db-helpers');
@@ -284,6 +285,26 @@ module.exports = function (knex) {
       let __knexUid,
         count = 0;
       const err = new Error('error message');
+      if (isMysql(knex)) {
+        // DDL implicitly commits on the MySQL family, so the transaction must
+        // hard-fail instead of pretending the surrounding writes are still
+        // protected by an atomic rollback.
+        await expect(
+          knex.transaction(function (trx) {
+            return trx.schema
+              .createTable('test_schema_transactions', function (table) {
+                table.increments();
+                table.string('name');
+                table.timestamps();
+              })
+              .then(function () {
+                return trx('test_schema_transactions').insert({ name: 'bob' });
+              });
+          })
+        ).to.be.rejectedWith(/implicitly commits/);
+        await knex.schema.dropTableIfExists('test_schema_transactions');
+        return;
+      }
       if (isPostgreSQL(knex)) {
         return knex
           .transaction(function (trx) {

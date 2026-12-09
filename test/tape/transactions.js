@@ -5,6 +5,7 @@ const JSONStream = require('JSONStream');
 const {
   isOracle,
   isMssql,
+  isMysql,
   isPgBased,
   isCockroachDB,
 } = require('../util/db-helpers');
@@ -543,9 +544,9 @@ module.exports = function (knex) {
     }
   });
 
-  test('#805 - nested ddl transaction', async function () {
+  test('#805 - nested ddl transaction', async function (t) {
     try {
-      await knex.transaction(function (knex) {
+      const promise = knex.transaction(function (knex) {
         return knex.transaction(function (trx) {
           return trx.schema.createTable('ages', function (t) {
             t.increments('id').primary();
@@ -553,6 +554,14 @@ module.exports = function (knex) {
           });
         });
       });
+      if (isMysql(knex)) {
+        // MySQL DDL implicitly commits, so the nested transaction must surface
+        // a hard failure instead of resolving with a torn-down savepoint.
+        await t.rejects(promise, /implicitly commits/);
+      } else {
+        await promise;
+        t.pass('nested DDL transaction committed atomically');
+      }
     } finally {
       await knex.schema.dropTableIfExists('ages');
     }

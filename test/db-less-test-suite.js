@@ -67,3 +67,8 @@ if (config['better-sqlite3']) {
 }
 
 require('./cli-tests-suite');
+
+describe('Dialect Transaction Tests', function () {
+  this.timeout(process.env.KNEX_TEST_TIMEOUT || 5000);
+  require('./unit/dialects/transaction-implicit-commit');
+});
